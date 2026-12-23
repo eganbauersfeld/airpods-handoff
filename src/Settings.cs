@@ -1,0 +1,107 @@
+using System;
+using System.IO;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace AirPodsHandoff
+{
+    class Settings
+    {
+        public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AirPodsHandoff");
+        static readonly string File_ = Path.Combine(Folder, "settings.txt");
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "AirPodsHandoff";
+
+        public Guid DeviceId; public string DeviceName;
+        public Keys Hotkey = Keys.Control | Keys.Alt | Keys.A;
+        public bool FirstRun = true, IconShown;
+
+        public static Settings Load()
+        {
+            var s = new Settings();
+            try
+            {
+                if (!File.Exists(File_)) return s;
+                s.FirstRun = false;
+                foreach (string line in File.ReadAllLines(File_))
+                {
+                    int i = line.IndexOf('='); if (i < 0) continue;
+                    string k = line.Substring(0, i), v = line.Substring(i + 1);
+                    Guid g; int n;
+                    if (k == "device" && Guid.TryParse(v, out g)) s.DeviceId = g;
+                    else if (k == "name" && v != "") s.DeviceName = v;
+                    else if (k == "iconshown") s.IconShown = v == "1";
+                    else if (k == "hotkey" && int.TryParse(v, out n) && n != 0) s.Hotkey = (Keys)n;
+                }
+            }
+            catch (Exception e) { Log.Write("settings not read: " + e.Message); }
+            return s;
+        }
+
+        readonly object gate = new object();
+        public static bool ReadOnly; // test mode must not touch real settings
+        public void Save()
+        {
+            if (ReadOnly) return;
+            lock (gate)
+                try
+                {
+                    Directory.CreateDirectory(Folder);
+                    File.WriteAllLines(File_, new[] { "device=" + DeviceId, "name=" + DeviceName, "hotkey=" + (int)Hotkey, "iconshown=" + (IconShown ? "1" : "0") });
+                }
+                catch (Exception e) { Log.Write("settings not saved: " + e.Message); }
+        }
+
+        /// Windows 11 hides new tray icons behind the ^ arrow. This flips the same per-app switch as
+        /// Settings > Personalization > Taskbar > Other system tray icons, for this app only.
+        public static bool ShowTrayIcon()
+        {
+            try
+            {
+                using (RegistryKey root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+                {
+                    if (root == null) return false;
+                    bool done = false;
+                    foreach (string name in root.GetSubKeyNames())
+                        using (RegistryKey k = root.OpenSubKey(name, true))
+                        {
+                            string exe = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (!string.Equals(exe, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) continue;
+                            k.SetValue("IsPromoted", 1, RegistryValueKind.DWord); done = true;
+                        }
+                    if (done) Log.Write("tray icon set to always show");
+                    return done;
+                }
+            }
+            catch (Exception e) { Log.Write("tray icon not promoted: " + e.Message); return false; }
+        }
+
+        public static bool StartWithWindows
+        {
+            get { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue(RunName) != null; }
+            set
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
+                    if (value) k.SetValue(RunName, "\"" + Application.ExecutablePath + "\""); else k.DeleteValue(RunName, false);
+            }
+        }
+    }
+
+    static class Log
+    {
+        public static readonly string Path_ = Path.Combine(Settings.Folder, "log.txt");
+        static readonly object gate = new object();
+        public static void Hr(string what, int hr) { Write(what + " -> 0x" + hr.ToString("X8")); }
+        public static void Write(string s)
+        {
+            lock (gate)
+                try
+                {
+                    Directory.CreateDirectory(Settings.Folder);
+                    var f = new FileInfo(Path_);
+                    if (f.Exists && f.Length > 300000) f.Delete();
+                    File.AppendAllText(Path_, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff  ") + s + Environment.NewLine);
+                }
+                catch { }
+        }
+    }
+}
