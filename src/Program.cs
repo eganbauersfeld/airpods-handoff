@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AirPods Handoff")]
 [assembly: AssemblyProduct("AirPods Handoff")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace AirPodsHandoff
@@ -30,7 +30,7 @@ namespace AirPodsHandoff
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 bool sim = Array.IndexOf(args, "--simulate") >= 0, fail = Array.IndexOf(args, "--simulate-fail") >= 0;
                 Settings.ReadOnly = sim || fail;
-                Log.Write("start 1.1, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
+                Log.Write("start 1.2, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
                 using (var app = new App(sim || fail ? (AudioBackend)new SimulatedAudio(fail) : new WindowsAudio(), sim || fail)) Application.Run(app);
             }
         }
@@ -42,6 +42,7 @@ namespace AirPodsHandoff
         readonly PopupWindow popup = new PopupWindow();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly HotkeyWindow hotkey = new HotkeyWindow();
+        readonly OneKey oneKey;
         readonly Handoff handoff;
         List<Headset> all = new List<Headset>(); Headset me;
 
@@ -51,6 +52,8 @@ namespace AirPodsHandoff
             handoff.Popup += ShowStatus;
             handoff.Updated += delegate(List<Headset> a, Headset h) { all = a; me = h; UpdateTray(); };
             hotkey.Pressed += handoff.Toggle;
+            oneKey = new OneKey(settings.OneKey, SynchronizationContext.Current);
+            oneKey.Pressed += handoff.Toggle;
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) handoff.Toggle(); };
             tray.ContextMenuStrip = new ContextMenuStrip();
             tray.ContextMenuStrip.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e) { BuildMenu(); e.Cancel = false; };
@@ -69,8 +72,11 @@ namespace AirPodsHandoff
                 if (!simulated) Settings.StartWithWindows = true;
             }
             else if (!simulated && Settings.StartWithWindows) Settings.StartWithWindows = true; // follow the exe if it was moved
+            bool newKey = !settings.OneKeySaved;
+            if (newKey && !settings.FirstRun) settings.Save();
             if (!ok) popup.Say("AirPods Handoff", HotkeyWindow.Name(settings.Hotkey) + " is taken by another app", Glyph.Alert, false, true, 6000);
-            else if (settings.FirstRun) popup.Say("AirPods Handoff is ready", "Press " + HotkeyWindow.Name(settings.Hotkey) + " to grab or release", Glyph.None, false, false, 5000);
+            else if (settings.FirstRun) popup.Say("AirPods Handoff is ready", "Press the " + OneKey.Name(settings.OneKey) + " to switch", Glyph.None, false, false, 5000);
+            else if (newKey) popup.Say("AirPods Handoff updated", "Press the " + OneKey.Name(settings.OneKey) + " to switch", Glyph.None, false, false, 5000);
         }
 
         // Done once only, so hiding the icon later sticks. Windows needs a moment to register a new icon.
@@ -141,6 +147,7 @@ namespace AirPodsHandoff
             m.Items.Add(pick);
             m.Items.Add(new ToolStripSeparator());
             var hk = new ToolStripMenuItem("Change hotkey..."); hk.Click += delegate { ChangeHotkey(); }; m.Items.Add(hk);
+            var one = new ToolStripMenuItem("Change one-press key...") { ShortcutKeyDisplayString = OneKey.Name(settings.OneKey) }; one.Click += delegate { ChangeOneKey(); }; m.Items.Add(one);
             var run = new ToolStripMenuItem("Start with Windows") { Checked = Settings.StartWithWindows };
             run.Click += delegate { Settings.StartWithWindows = !Settings.StartWithWindows; }; m.Items.Add(run);
             var log = new ToolStripMenuItem("Open log"); log.Click += delegate { Open(Log.Path_); }; m.Items.Add(log);
@@ -157,6 +164,16 @@ namespace AirPodsHandoff
         static void Open(string what)
         {
             try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); } catch (Exception e) { Log.Write("open: " + e.Message); }
+        }
+
+        void ChangeOneKey()
+        {
+            using (var d = new OneKeyDialog(oneKey))
+            {
+                if (d.ShowDialog() != DialogResult.OK || d.Choice == settings.OneKey) return;
+                oneKey.Key = settings.OneKey = d.Choice; settings.Save(); Log.Write("one-press key " + OneKey.Name(d.Choice));
+                popup.Say(d.Choice == 0 ? "One-press key off" : "One-press key changed", d.Choice == 0 ? "Use " + HotkeyWindow.Name(settings.Hotkey) + " instead" : "Now " + OneKey.Name(d.Choice), Glyph.Check, false, false, 2500);
+            }
         }
 
         void ChangeHotkey()
