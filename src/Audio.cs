@@ -29,8 +29,13 @@ namespace AirPodsHandoff
         public abstract List<string> MuteOthers(Headset h);
         /// Leaves only the output that is now the default muted. Returns true if it is muted.
         public abstract bool SettleMute(Headset gone, List<string> muted);
+        /// Like SettleMute, but leaves the current output however the user set it.
+        public abstract void RestoreOthers(List<string> muted);
         public abstract void Unmute(IEnumerable<string> ids);
-        public abstract int PauseMedia();
+        public abstract List<string> PauseMedia();
+        public abstract void PlayMedia(List<string> apps);
+        /// Sends normal sound to the speakers while the headphones stay connected.
+        public abstract bool UseSpeakers(Headset h);
     }
 
     class WindowsAudio : AudioBackend, IMMNotificationClient
@@ -52,7 +57,14 @@ namespace AirPodsHandoff
         public int OnDeviceStateChanged(string id, int state) { Notify(); return 0; }
         public int OnDeviceAdded(string id) { Notify(); return 0; }
         public int OnDeviceRemoved(string id) { Notify(); return 0; }
-        public int OnDefaultDeviceChanged(int flow, int role, string id) { return 0; }
+        public int OnDefaultDeviceChanged(int flow, int role, string id)
+        {
+            if (flow == Render && role == 1 && id != null) lastDefaults.Enqueue(id);
+            return 0;
+        }
+        // Remembers what you were listening on before the headphones took over.
+        readonly System.Collections.Concurrent.ConcurrentQueue<string> lastDefaults = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        string lastOther;
         public int OnPropertyValueChanged(string id, PropertyKey key) { return 0; }
 
         IEnumerable<IMMDevice> Endpoints(int flow, int mask)
@@ -117,7 +129,7 @@ namespace AirPodsHandoff
             }
         }
 
-        // "Headphones (Sam's AirPods Pro)" -> "Sam's AirPods Pro"
+        // "Headphones (Egan's AirPods Pro)" -> "Egan's AirPods Pro"
         public static string CleanName(string s)
         {
             if (string.IsNullOrEmpty(s)) return "Headphones";
@@ -178,6 +190,7 @@ namespace AirPodsHandoff
         public override void MakeDefaultOutput(Headset h)
         {
             if (h.MusicEndpoint == null || !h.MusicReady) return;
+            NoteDefault(h);
             if (DefaultId(0) == h.MusicEndpoint && DefaultId(1) == h.MusicEndpoint) return;
             try
             {
@@ -187,6 +200,45 @@ namespace AirPodsHandoff
                 Log.Hr("set default 1", pc.SetDefaultEndpoint(h.MusicEndpoint, 1));
             }
             catch (Exception e) { Log.Write("set default failed: " + e.Message); }
+        }
+
+        void NoteDefault(Headset h)
+        {
+            string id;
+            while (lastDefaults.TryDequeue(out id)) if (!h.Endpoints.Contains(id)) lastOther = id;
+            id = DefaultId(1);
+            if (id != null && !h.Endpoints.Contains(id)) lastOther = id;
+        }
+
+        public override bool UseSpeakers(Headset h)
+        {
+            NoteDefault(h);
+            string pick = null; int best = 0;
+            foreach (IMMDevice d in Endpoints(Render, Active))
+            {
+                string id; d.GetId(out id);
+                if (h.Endpoints.Contains(id)) continue;
+                IPropertyStore props; int score = 1;
+                if (id == lastOther) score = 3;
+                else if (d.OpenPropertyStore(0, out props) == 0 && ReadInt(props, PropertyKey.FormFactor) == 1) score = 2;
+                if (score > best) { best = score; pick = id; }
+            }
+            if (pick == null) { Log.Write("no speakers to switch to"); return false; }
+            try
+            {
+                var pc = (IPolicyConfig)new PolicyConfigClient();
+                int a = pc.SetDefaultEndpoint(pick, 0), b = pc.SetDefaultEndpoint(pick, 1);
+                Log.Hr("speakers 0", a); Log.Hr("speakers 1", b);
+                return a >= 0 && b >= 0;
+            }
+            catch (Exception e) { Log.Write("speakers failed: " + e.Message); return false; }
+        }
+
+        static int ReadInt(IPropertyStore p, PropertyKey k)
+        {
+            PropVariant v;
+            if (p.GetValue(ref k, out v) != 0) return -1;
+            try { return v.Vt == 19 ? (int)(v.P1.ToInt64() & 0xFFFFFFFF) : -1; } finally { Win32.PropVariantClear(ref v); } // 19 = VT_UI4
         }
 
         static IAudioEndpointVolume Volume(IMMDevice d)
@@ -243,6 +295,12 @@ namespace AirPodsHandoff
             return ok;
         }
 
+        public override void RestoreOthers(List<string> muted)
+        {
+            string a = DefaultId(0), b = DefaultId(1);
+            Unmute(muted.FindAll(delegate(string id) { return id != a && id != b; }));
+        }
+
         public override void Unmute(IEnumerable<string> ids)
         {
             foreach (string id in ids)
@@ -256,10 +314,14 @@ namespace AirPodsHandoff
                 catch (Exception e) { Log.Write("unmute failed: " + e.Message); }
         }
 
-        public override int PauseMedia()
+        public override List<string> PauseMedia()
         {
             try { return MediaPause.PauseAll(); }
-            catch (Exception e) { Log.Write("pause failed: " + e.Message); return 0; }
+            catch (Exception e) { Log.Write("pause failed: " + e.Message); return new List<string>(); }
+        }
+        public override void PlayMedia(List<string> apps)
+        {
+            try { MediaPause.PlayAgain(apps); } catch (Exception e) { Log.Write("resume failed: " + e.Message); }
         }
     }
 
@@ -280,11 +342,15 @@ namespace AirPodsHandoff
             if (connect && fail) return;
             t = new Timer(delegate { on = connect; if (Changed != null) Changed(); }, null, connect ? 1500 : 200, Timeout.Infinite);
         }
-        public override bool IsDefaultOutput(Headset h) { return on; }
-        public override void MakeDefaultOutput(Headset h) { }
+        bool speakers;
+        public override bool IsDefaultOutput(Headset h) { return on && !speakers; }
+        public override void MakeDefaultOutput(Headset h) { speakers = false; Log.Write("simulate sound to headphones"); }
+        public override bool UseSpeakers(Headset h) { speakers = true; Log.Write("simulate sound to speakers"); return true; }
+        public override void PlayMedia(List<string> apps) { Log.Write("simulate resume"); }
         public override List<string> MuteOthers(Headset h) { Log.Write("simulate mute"); return new List<string>(); }
-        public override bool SettleMute(Headset gone, List<string> m) { return true; }
+        public override bool SettleMute(Headset gone, List<string> m) { Log.Write("simulate settle muted"); return true; }
+        public override void RestoreOthers(List<string> m) { Log.Write("simulate restore others"); }
         public override void Unmute(IEnumerable<string> ids) { Log.Write("simulate unmute"); }
-        public override int PauseMedia() { Log.Write("simulate pause"); return 1; }
+        public override List<string> PauseMedia() { Log.Write("simulate pause"); return new List<string> { "player" }; }
     }
 }

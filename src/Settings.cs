@@ -15,6 +15,7 @@ namespace AirPodsHandoff
         public Keys Hotkey = Keys.Control | Keys.Alt | Keys.A;
         public bool FirstRun = true, IconShown;
         public int OneKey = AirPodsHandoff.OneKey.DisplayKey; public bool OneKeySaved;
+        public volatile bool EarDetection = true;
 
         public static Settings Load()
         {
@@ -31,6 +32,7 @@ namespace AirPodsHandoff
                     if (k == "device" && Guid.TryParse(v, out g)) s.DeviceId = g;
                     else if (k == "name" && v != "") s.DeviceName = v;
                     else if (k == "onekey" && int.TryParse(v, out n)) { s.OneKey = n; s.OneKeySaved = true; }
+                    else if (k == "ears") s.EarDetection = v != "0";
                     else if (k == "iconshown") s.IconShown = v == "1";
                     else if (k == "hotkey" && int.TryParse(v, out n) && n != 0) s.Hotkey = (Keys)n;
                 }
@@ -48,7 +50,7 @@ namespace AirPodsHandoff
                 try
                 {
                     Directory.CreateDirectory(Folder);
-                    File.WriteAllLines(File_, new[] { "device=" + DeviceId, "name=" + DeviceName, "hotkey=" + (int)Hotkey, "onekey=" + OneKey, "iconshown=" + (IconShown ? "1" : "0") });
+                    File.WriteAllLines(File_, new[] { "device=" + DeviceId, "name=" + DeviceName, "hotkey=" + (int)Hotkey, "onekey=" + OneKey, "ears=" + (EarDetection ? "1" : "0"), "iconshown=" + (IconShown ? "1" : "0") });
                 }
                 catch (Exception e) { Log.Write("settings not saved: " + e.Message); }
         }

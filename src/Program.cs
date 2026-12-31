@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AirPods Handoff")]
 [assembly: AssemblyProduct("AirPods Handoff")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace AirPodsHandoff
@@ -30,7 +30,7 @@ namespace AirPodsHandoff
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 bool sim = Array.IndexOf(args, "--simulate") >= 0, fail = Array.IndexOf(args, "--simulate-fail") >= 0;
                 Settings.ReadOnly = sim || fail;
-                Log.Write("start 1.2, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
+                Log.Write("start 1.4, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
                 using (var app = new App(sim || fail ? (AudioBackend)new SimulatedAudio(fail) : new WindowsAudio(), sim || fail)) Application.Run(app);
             }
         }
@@ -109,6 +109,7 @@ namespace AirPodsHandoff
                 case Status.Connected: popup.Say(n, "Connected to this PC", Glyph.Check, false, false, 2000); break;
                 case Status.Released: popup.Say(n, "Released", Glyph.None, false, false, 2000); break;
                 case Status.ReleasedMuted: popup.Say(n, "Released, speakers muted", Glyph.Muted, false, false, 2000); break;
+                case Status.OnSpeakers: popup.Say(n, "Still connected, speakers muted", Glyph.None, false, false, 2500); break;
                 case Status.ConnectFailed: popup.Say(n, "Couldn't connect, try again", Glyph.Alert, false, true, 5000); break;
                 case Status.ReleaseFailed: popup.Say(n, "Couldn't release, try again", Glyph.Alert, false, true, 5000); break;
                 case Status.NoDevice: popup.Say("No headphones found", "Pair them in Bluetooth settings first", Glyph.Alert, false, true, 5000); break;
@@ -148,6 +149,8 @@ namespace AirPodsHandoff
             m.Items.Add(new ToolStripSeparator());
             var hk = new ToolStripMenuItem("Change hotkey..."); hk.Click += delegate { ChangeHotkey(); }; m.Items.Add(hk);
             var one = new ToolStripMenuItem("Change one-press key...") { ShortcutKeyDisplayString = OneKey.Name(settings.OneKey) }; one.Click += delegate { ChangeOneKey(); }; m.Items.Add(one);
+            var ear = new ToolStripMenuItem("Pause when I take one out") { Checked = settings.EarDetection };
+            ear.Click += delegate { settings.EarDetection = !settings.EarDetection; settings.Save(); handoff.RefreshSoon(); }; m.Items.Add(ear);
             var run = new ToolStripMenuItem("Start with Windows") { Checked = Settings.StartWithWindows };
             run.Click += delegate { Settings.StartWithWindows = !Settings.StartWithWindows; }; m.Items.Add(run);
             var log = new ToolStripMenuItem("Open log"); log.Click += delegate { Open(Log.Path_); }; m.Items.Add(log);

@@ -10,6 +10,7 @@ namespace AirPodsHandoff
         public Guid Fmtid; public int Pid;
         public PropertyKey(string g, int pid) { Fmtid = new Guid(g); Pid = pid; }
         public static readonly PropertyKey FriendlyName = new PropertyKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
+        public static readonly PropertyKey FormFactor = new PropertyKey("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0); // 1 = speakers
         public static readonly PropertyKey ContainerId = new PropertyKey("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2);
     }
 
