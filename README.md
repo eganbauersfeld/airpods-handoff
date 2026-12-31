@@ -13,8 +13,7 @@ The app isn't code-signed, so Windows may show a "Windows protected your PC" war
 - **The display key** (often F8, pressed without Fn), **Ctrl + Alt + A**, or a click on the tray icon connects or releases the AirPods.
 - On most laptops the display key sends Win + P, so while the app is running, Win + P switches the AirPods instead of opening the projection menu. To project a screen, use Settings > System > Display.
 - To use a different key or turn this off, change it in Settings.
-- Take one AirPod out and your media pauses. Put it back and it resumes.
-- Take both out and sound moves to the speakers, muted. Put one back within 15 seconds and it resumes.
+- Releasing them pauses your media.
 - Locking the PC or putting it to sleep releases them too.
 - The speakers are muted while the AirPods are in use and stay muted after they leave. You unmute them yourself.
 - The tray icon has a green dot while the AirPods are on this PC, and is dim when they are not.
@@ -23,10 +22,15 @@ The app isn't code-signed, so Windows may show a "Windows protected your PC" war
 ## Settings
 Right-click the tray icon and choose **Settings...**. Changes apply right away.
 
-- **Pausing:** pause when you take an AirPod out, resume when you put one back, how long you have to put one back after taking both out, whether sound moves to the speakers when both are out, and whether releasing pauses your media.
+- **Pausing:** whether releasing the AirPods pauses your media, and pausing when you take one out (off by default, see below).
 - **Muting:** mute the speakers while the AirPods are in use, and keep them muted afterwards.
 - **Release automatically:** when you lock the PC, and when it goes to sleep.
 - **Keys and startup:** the one-press key, the hotkey, and starting with Windows.
+
+### Pausing when you take one out
+This is off by default because it is unreliable. Windows apps can only hear the status message AirPods broadcast, and one AirPod sends it for both. It reports itself within a couple of seconds, but it often reports the other one late or not at all, and the two can swap roles. So one side may pause while the other does nothing, or pauses at the wrong moment.
+
+If you turn it on in Settings, taking one out pauses your media and putting it back resumes it. Taking both out moves sound to the speakers. You can change each of these.
 
 ## iPhone and iPad button
 In Shortcuts, make a shortcut with "Set Playback Destination" and pick your AirPods (they must be connected at the time). Add it to the Home Screen to take them back with one tap.

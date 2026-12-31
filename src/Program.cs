@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AirPods Handoff")]
 [assembly: AssemblyProduct("AirPods Handoff")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace AirPodsHandoff
@@ -30,7 +30,7 @@ namespace AirPodsHandoff
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 bool sim = Array.IndexOf(args, "--simulate") >= 0, fail = Array.IndexOf(args, "--simulate-fail") >= 0;
                 Settings.ReadOnly = sim || fail;
-                Log.Write("start 1.5, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
+                Log.Write("start 1.6, Windows " + Environment.OSVersion.Version + (sim || fail ? ", simulated" : ""));
                 using (var app = new App(sim || fail ? (AudioBackend)new SimulatedAudio(fail) : new WindowsAudio(), sim || fail)) Application.Run(app);
             }
         }

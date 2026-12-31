@@ -29,7 +29,7 @@ namespace AirPodsHandoff
 
             int x = Pad, y = 14;
             Head("Pausing", x, ref y);
-            Toggle("Pause when I take one out", "Taking both out pauses too", x, ref y, delegate { return s.EarDetection; }, delegate(bool v) { s.EarDetection = v; }, null);
+            Toggle("Pause when I take one out", "Unreliable: often misses one AirPod", x, ref y, delegate { return s.EarDetection; }, delegate(bool v) { s.EarDetection = v; }, null);
             Func<bool> ears = delegate { return s.EarDetection; };
             Toggle("Resume when I put one back", null, x, ref y, delegate { return s.Resume; }, delegate(bool v) { s.Resume = v; }, ears);
             Value("Resume after both were out", "If one goes back in within this time", x, ref y, delegate { return Span(s.ResumeSeconds); }, PickSeconds, delegate { return s.EarDetection && s.Resume; });

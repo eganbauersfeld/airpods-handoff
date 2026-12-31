@@ -21,7 +21,8 @@ namespace AirPodsHandoff
         public Settings() { Defaults(); }
         public void Defaults()
         {
-            EarDetection = Resume = SpeakersWhenBothOut = PauseOnRelease = MuteWhileInUse = MuteAfter = ReleaseOnLock = ReleaseOnSleep = true;
+            EarDetection = false; // AirPods report only one side reliably, see README
+            Resume = SpeakersWhenBothOut = PauseOnRelease = MuteWhileInUse = MuteAfter = ReleaseOnLock = ReleaseOnSleep = true;
             ResumeSeconds = 15; // same as iPhone
         }
 
