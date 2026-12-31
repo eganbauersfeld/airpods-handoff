@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace AirPodsHandoff
 {
-    enum Status { Connecting, Connected, Releasing, Released, ReleasedMuted, ConnectFailed, ReleaseFailed, OnSpeakers, NoDevice, PickDevice }
+    enum Status { Connecting, Connected, Releasing, Released, ReleasedMuted, ConnectFailed, ReleaseFailed, OnSpeakers, OnSpeakersMuted, NoDevice, PickDevice }
 
     class Handoff
     {
@@ -17,10 +17,10 @@ namespace AirPodsHandoff
         int busy;
 
         // Ear detection state. Only touched on the worker thread.
-        const int ResumeWindowMs = 15000;       // same as iPhone, after taking both out
         int inEars = -1, bothOutAt; bool onSpeakers;
         List<string> pausedApps = new List<string>(), shielded = new List<string>();
-        bool shield;
+        bool shield;    // the other outputs are muted
+        bool inUse;     // sound was last seen going to the headphones
         int clockSkew; internal void SkipTime(int ms) { clockSkew += ms; } // for tests
         int Now { get { return Environment.TickCount + clockSkew; } }
 
@@ -53,13 +53,15 @@ namespace AirPodsHandoff
             List<Headset> all = audio.List();
             Headset me = Choose(all);
             bool here = me != null && me.Connected;
-            if (here && !shield && audio.IsDefaultOutput(me)) Shield(me);
-            else if (!here && shield && me != null)
+            if (here && audio.IsDefaultOutput(me))
             {
-                // Case, dead battery, or another device took them: Windows has moved sound to the speakers.
-                shield = false;
-                Log.Write("headphones left, muted " + audio.SettleMute(me, shielded)); shielded.Clear();
+                inUse = true;
+                if (settings.MuteWhileInUse && !shield) Shield(me);
+                else if (!settings.MuteWhileInUse && shield) Unshield(); // just turned off in settings
             }
+            else if (!here && (inUse || shield) && me != null)
+                // Case, dead battery, or another device took them: Windows has moved sound to the speakers.
+                Log.Write("headphones left, muted " + SoundLeft(me));
             if (!here || !settings.EarDetection) ForgetEars();
             if (audio is WindowsAudio) ears.Set(here && settings.EarDetection ? EarTracker.ModelOf(me) : -1);
             Publish(all, me);
@@ -74,10 +76,23 @@ namespace AirPodsHandoff
             shield = true;
         }
 
+        /// Undoes Shield. Only touches what it muted, never something the user muted.
+        void Unshield() { audio.Unmute(shielded); shield = false; shielded.Clear(); Log.Write("speakers unmuted"); }
+
+        /// Sound has moved off the headphones. Returns true if the speakers are now muted.
+        bool SoundLeft(Headset h)
+        {
+            bool muted = false;
+            if (settings.MuteAfter) { muted = audio.SettleMute(h, shielded); shield = false; shielded.Clear(); }
+            else if (shield) Unshield();
+            inUse = false;
+            return muted;
+        }
+
         void ForgetEars() { inEars = -1; onSpeakers = false; pausedApps.Clear(); }
 
         /// Same rules as iPhone: one out pauses and putting it back resumes. Both out pauses and moves sound
-        /// to the speakers, and only resumes if one goes back in within 15 seconds.
+        /// to the speakers, and only resumes if one goes back in within a short time (15 seconds unless changed).
         internal void EarsChanged(int n)
         {
             int before = inEars;
@@ -92,19 +107,21 @@ namespace AirPodsHandoff
                 if (audio.IsDefaultOutput(h))
                 {
                     foreach (string app in audio.PauseMedia()) if (!pausedApps.Contains(app)) pausedApps.Add(app);
-                    if (n == 0) Shield(h);
-                    if (n == 0 && audio.UseSpeakers(h))
+                    if (n == 0 && settings.SpeakersWhenBothOut)
                     {
-                        onSpeakers = true;
-                        audio.SettleMute(h, shielded); shield = false; shielded.Clear();
-                        Say(Status.OnSpeakers, h.Name);
+                        if (settings.MuteAfter) Shield(h);
+                        if (audio.UseSpeakers(h))
+                        {
+                            onSpeakers = true;
+                            Say(SoundLeft(h) ? Status.OnSpeakersMuted : Status.OnSpeakers, h.Name);
+                        }
                     }
                 }
                 if (n == 0) bothOutAt = Now;
                 return;
             }
-            if (onSpeakers) { audio.MakeDefaultOutput(h); onSpeakers = false; Shield(h); }
-            if (pausedApps.Count > 0 && (before > 0 || Now - bothOutAt <= ResumeWindowMs)) audio.PlayMedia(pausedApps);
+            if (onSpeakers) { audio.MakeDefaultOutput(h); onSpeakers = false; inUse = true; if (settings.MuteWhileInUse) Shield(h); }
+            if (settings.Resume && pausedApps.Count > 0 && (before > 0 || Now - bothOutAt <= settings.ResumeSeconds * 1000)) audio.PlayMedia(pausedApps);
             pausedApps.Clear();
         }
         internal void Ears(int n) { work.Add(delegate { EarsChanged(n); }); }
@@ -193,9 +210,10 @@ namespace AirPodsHandoff
         {
             Log.Write("release " + h.Name);
             // Only pause and mute if sound was actually going to these headphones.
-            bool inUse = audio.IsDefaultOutput(h);
+            bool playingHere = audio.IsDefaultOutput(h);
             // Mute first, so nothing can blast out in the gap.
-            if (inUse) { Shield(h); audio.PauseMedia(); }
+            if (playingHere && settings.MuteAfter) Shield(h);
+            if (playingHere && settings.PauseOnRelease) audio.PauseMedia();
             Headset now = null;
             for (int attempt = 0; attempt < 2 && now == null; attempt++) { audio.Send(h, false); now = WaitFor(h.Id, false, 3000); }
             if (now == null)
@@ -205,9 +223,9 @@ namespace AirPodsHandoff
                 return;
             }
             ForgetEars();
-            bool isMuted = inUse && audio.SettleMute(h, shielded);
-            if (!inUse && shield) audio.RestoreOthers(shielded);
-            shield = false; shielded.Clear();
+            bool isMuted = playingHere && SoundLeft(h);
+            if (!playingHere && shield) audio.RestoreOthers(shielded);
+            shield = inUse = false; shielded.Clear();
             Log.Write("released, muted " + isMuted);
             if (!quiet) Say(isMuted ? Status.ReleasedMuted : Status.Released, h.Name);
         }

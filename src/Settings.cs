@@ -15,7 +15,15 @@ namespace AirPodsHandoff
         public Keys Hotkey = Keys.Control | Keys.Alt | Keys.A;
         public bool FirstRun = true, IconShown;
         public int OneKey = AirPodsHandoff.OneKey.DisplayKey; public bool OneKeySaved;
-        public volatile bool EarDetection = true;
+        // Everything the settings window changes. Read by the worker thread too, so all volatile.
+        public volatile bool EarDetection, Resume, SpeakersWhenBothOut, PauseOnRelease, MuteWhileInUse, MuteAfter, ReleaseOnLock, ReleaseOnSleep;
+        public volatile int ResumeSeconds;  // how long after taking both out
+        public Settings() { Defaults(); }
+        public void Defaults()
+        {
+            EarDetection = Resume = SpeakersWhenBothOut = PauseOnRelease = MuteWhileInUse = MuteAfter = ReleaseOnLock = ReleaseOnSleep = true;
+            ResumeSeconds = 15; // same as iPhone
+        }
 
         public static Settings Load()
         {
@@ -33,6 +41,14 @@ namespace AirPodsHandoff
                     else if (k == "name" && v != "") s.DeviceName = v;
                     else if (k == "onekey" && int.TryParse(v, out n)) { s.OneKey = n; s.OneKeySaved = true; }
                     else if (k == "ears") s.EarDetection = v != "0";
+                    else if (k == "resume") s.Resume = v != "0";
+                    else if (k == "resumeseconds" && int.TryParse(v, out n) && n > 0 && n <= 3600) s.ResumeSeconds = n;
+                    else if (k == "bothoutspeakers") s.SpeakersWhenBothOut = v != "0";
+                    else if (k == "pauseonrelease") s.PauseOnRelease = v != "0";
+                    else if (k == "mutewhileinuse") s.MuteWhileInUse = v != "0";
+                    else if (k == "muteafter") s.MuteAfter = v != "0";
+                    else if (k == "releaseonlock") s.ReleaseOnLock = v != "0";
+                    else if (k == "releaseonsleep") s.ReleaseOnSleep = v != "0";
                     else if (k == "iconshown") s.IconShown = v == "1";
                     else if (k == "hotkey" && int.TryParse(v, out n) && n != 0) s.Hotkey = (Keys)n;
                 }
@@ -41,6 +57,7 @@ namespace AirPodsHandoff
             return s;
         }
 
+        static string Bit(bool b) { return b ? "1" : "0"; }
         readonly object gate = new object();
         public static bool ReadOnly; // test mode must not touch real settings
         public void Save()
@@ -50,7 +67,9 @@ namespace AirPodsHandoff
                 try
                 {
                     Directory.CreateDirectory(Folder);
-                    File.WriteAllLines(File_, new[] { "device=" + DeviceId, "name=" + DeviceName, "hotkey=" + (int)Hotkey, "onekey=" + OneKey, "ears=" + (EarDetection ? "1" : "0"), "iconshown=" + (IconShown ? "1" : "0") });
+                    File.WriteAllLines(File_, new[] { "device=" + DeviceId, "name=" + DeviceName, "hotkey=" + (int)Hotkey, "onekey=" + OneKey, "iconshown=" + Bit(IconShown),
+                        "ears=" + Bit(EarDetection), "resume=" + Bit(Resume), "resumeseconds=" + ResumeSeconds, "bothoutspeakers=" + Bit(SpeakersWhenBothOut), "pauseonrelease=" + Bit(PauseOnRelease),
+                        "mutewhileinuse=" + Bit(MuteWhileInUse), "muteafter=" + Bit(MuteAfter), "releaseonlock=" + Bit(ReleaseOnLock), "releaseonsleep=" + Bit(ReleaseOnSleep) });
                 }
                 catch (Exception e) { Log.Write("settings not saved: " + e.Message); }
         }
